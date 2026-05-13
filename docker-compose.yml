@@ -1,0 +1,55 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: esg_postgres
+    environment:
+      POSTGRES_USER: esg
+      POSTGRES_PASSWORD: esg_password
+      POSTGRES_DB: esg_emissions
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U esg -d esg_emissions"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: esg_api
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://esg:esg_password@postgres:5432/esg_emissions
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev_secret_change_in_prod_min_32_chars}
+      CORS_ORIGINS: http://localhost:8501
+      LOG_LEVEL: INFO
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./src:/app/src:ro
+
+  streamlit:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: esg_streamlit
+    depends_on:
+      - api
+    environment:
+      API_BASE_URL: http://api:8000/api/v1
+    command: ["streamlit", "run", "streamlit_app.py", "--server.port=8501", "--server.address=0.0.0.0"]
+    ports:
+      - "8501:8501"
+    volumes:
+      - ./streamlit_app.py:/app/streamlit_app.py:ro
+      - ./src:/app/src:ro
+
+volumes:
+  postgres_data:
+    name: esg_postgres_data
